@@ -263,14 +263,30 @@
   //   dx    = nudge the sprite left (-) / right (+) in % of the stage, to line it up with the HP bar
   const MONSTER_DEFS = [
     { name: "Gelatinous Ooze", hp: 10, img: "/images/arena/monster1-shroom.gif",
-      hit: "/images/arena/monster1-shroom-hit.gif", death: "/images/arena/monster1-shroom-death.gif", w: 25, dx: 3.6 },
-    { name: "Goblin",          hp: 10, img: "/images/arena/monster2-goblin.gif",
-      hit: "/images/arena/monster2-goblin-hit.gif", death: "/images/arena/monster2-goblin-death.gif", w: 28.4, dx: -3.6 },
+      hit: "/images/arena/monster1-shroom-hit.gif", 
+      death: "/images/arena/monster1-shroom-death.gif", w: 25, dx: 3.6 },
+    { name: "Snikt the Goblin", hp: 10, img: "/images/arena/monster2-goblin.gif",
+      hit: "/images/arena/monster2-goblin-hit.gif", 
+      death: "/images/arena/monster2-goblin-death.gif", w: 28.4, dx: -3.6 },
     { name: "Rattlebone Skeli", hp: 15, img: "/images/arena/monster3-skeleton.gif",
-      hit: "/images/arena/monster3-skeleton-hit.gif", death: "/images/arena/monster3-skeleton-death.gif", w: 22, dx: 1.3 },
-    { name: "Cyclops",         hp: 15, img: "/images/arena/monster-4-cyclops.gif" },
-    { name: "Minotaur",        hp: 15, img: "/images/arena/monster-5-minotaur.gif" },
-    { name: "Lernaean Hydra",  hp: 20, img: "/images/arena/monster-6-hydra.gif" },
+      hit: "/images/arena/monster3-skeleton-hit.gif", 
+      death: "/images/arena/monster3-skeleton-death.gif", w: 22, dx: 1.3 },
+    { name: "Uney", hp: 15, img: "/images/arena/monster4-eye.gif",
+      hit: "/images/arena/monster4-eye-hit.gif",
+      death: "/images/arena/monster4-eye-death.gif", w: 20, dx: 0 },
+    { name: "Slimed Skool", hp: 15, img: "/images/arena/monster5-slime.gif",
+      hit: "/images/arena/monster5-slime-hit.gif",
+      death: "/images/arena/monster5-slime-death.gif", w: 18, dx: 0 },
+    { name: "Vesper", hp: 15, img: "/images/arena/monster6-vesper.gif",
+      hit: "/images/arena/monster6-vesper-hit.gif",
+      death: "/images/arena/monster6-vesper-death.gif", w: 26, dx: 0 },
+    { name: "Krest", hp: 15, img: "/images/arena/monster7-krest.gif",
+    hit: "/images/arena/monster7-krest-hit.gif",
+    death: "/images/arena/monster7-krest-death.gif", w: 22, dx: 0 },
+    { name: "Cinderwyrm", hp: 15, img: "/images/arena/monster8-cinderwyrm.gif",
+      hit: "/images/arena/monster8-cinderwyrm-hit.gif",
+      death: "/images/arena/monster8-cinderwyrm-death.gif", w: 21, dx: 0 }
+
   ];
   let _start = 0;
   const MONSTERS = MONSTER_DEFS.map(m => {
@@ -284,13 +300,21 @@
 
   // Warrior look by arena aura: he uses the last tier whose `from` is <= his arena AP.
   // Tiers: 0-20, 20-40, 40-60, 60-80. At 80+ AP he keeps the last look.
-  // Rename the gif files to whatever you actually have in /images/arena/.
+  // Per tier (only from and img are required):
+  //   img     = idle gif                  attack = gif played once when he strikes after a correct flag
+  //   w, dx   = idle sprite width in % of the stage (default 13), nudge left (-) / right (+)
+  //   aw      = attack sprite width in % of the stage (a bigger gif canvas needs a bigger aw)
+  //   adx     = nudge the attack sprite left (-) / right (+)      ab = its bottom edge in % (default 19.5)
+  //   ax      = where his body sits inside the attack gif: 0 = left edge, 1 = right edge (default 0.453)
+  //   impact  = ms until the strike lands and the monster is hit (default 280), ms = length of the attack gif (default 620)
   const WARRIORS = [
-    { from: 0,  img: "/images/arena/warrior-idle.gif" },
-    { from: 20, img: "/images/arena/warrior-2.gif" },
-    { from: 40, img: "/images/arena/warrior-3.gif" },
-    { from: 60, img: "/images/arena/warrior-4.gif" },
+    { from: 0,  img: "/images/arena/warrior-idle.gif", attack: "/images/arena/warrior-attack.gif", aw: 37.3 },
+    { from: 20, img: "/images/arena/warrior2-idle.gif",    attack: "/images/arena/warrior2-attack.gif", aw: 37.3 },
+    { from: 40, img: "/images/arena/warrior3.gif",    attack: "/images/arena/warrior3-attack.gif" },
+    { from: 60, img: "/images/arena/warrior4.gif",    attack: "/images/arena/warrior4-attack.gif" },
   ];
+  const HERO_W = 13, HERO_LEFT = 12, HERO_BODY = 1;   // must match .spr.hero in the CSS (HERO_BODY = body centre vs sprite centre, in %)
+  let attacking = false;                              // true while the attack gif plays
 
   // Challenges are loaded from the API (see loadChallenges below)
   let CHALLENGES = [];
@@ -347,16 +371,65 @@
       setFoe(cleared && m.death ? m.death : m.img, false);   // final boss stays down once cleared
       img.alt = m.name;
     }
-    // Warrior look follows the same arena aura (falls back to the first look if a gif is missing)
-    const w = [...WARRIORS].reverse().find(t => aura >= t.from) || WARRIORS[0];
-    const hero = document.getElementById("heroImg");
-    if (hero && !hero.src.endsWith(w.img)) {
-      hero.onerror = () => { hero.onerror = null; hero.src = WARRIORS[0].img; };
-      hero.src = w.img;
-    }
+    // Warrior look follows the same arena aura (not while he is mid-attack)
+    if (!attacking) setHero(warriorAt(aura), false, false);
 
     document.getElementById("monsterName").textContent = m.name.toUpperCase();
     setMonsterHp(hp, maxHp, cleared ? "ARENA CLEARED" : null);
+  }
+
+  function warriorAt(aura) {
+    return [...WARRIORS].reverse().find(t => aura >= t.from) || WARRIORS[0];
+  }
+
+  // Width/position of the warrior sprite: the idle look, or the (wider) attack gif lined up on the same body spot
+  function sizeHero(wd, atk) {
+    const img = document.getElementById("heroImg");
+    if (!img) return;
+    const w = wd.w ?? HERO_W, dx = wd.dx || 0;
+    if (atk) {
+      const aw = wd.aw ?? 37.3, ax = wd.ax ?? 0.453;
+      const bodyX = HERO_LEFT + HERO_W / 2 + dx + HERO_BODY;
+      img.style.width = aw + "%";
+      img.style.left = (bodyX - ax * aw + (wd.adx || 0)) + "%";
+      img.style.bottom = (wd.ab ?? 19.5) + "%";
+    } else {
+      img.style.width = w + "%";
+      img.style.left = (HERO_LEFT + (HERO_W - w) / 2 + dx) + "%";
+      img.style.bottom = "";
+    }
+  }
+
+  // Swap the warrior sprite. restart=true forces a one-shot gif (attack) to play from frame 1.
+  function setHero(wd, restart, atk) {
+    const img = document.getElementById("heroImg");
+    if (!img) return;
+    const src = atk ? wd.attack : wd.img;
+    sizeHero(wd, atk);
+    if (!restart && img.dataset.src === src) return;
+    img.dataset.src = src;
+    if (!atk) img.onerror = () => { img.onerror = null; img.dataset.src = WARRIORS[0].img; sizeHero(WARRIORS[0], false); img.src = WARRIORS[0].img; };
+    img.src = restart ? src + "?t=" + Date.now() : src;
+  }
+
+  // The warrior strikes (his gif depends on the tier he is in); the monster is hit when it lands
+  function playAttack(aura, onImpact) {
+    const wd = warriorAt(aura);
+    const hero = document.getElementById("heroImg");
+    if (!hero || !wd.attack || attacking) { onImpact(); return; }
+    attacking = true;
+    let landed = false;
+    const impact = () => { if (!landed) { landed = true; onImpact(); } };
+    const finish = () => {
+      if (!attacking) return;
+      attacking = false;
+      hero.onerror = null;
+      setHero(warriorAt(arenaPoints), false, false);   // back to idle (the new look if he levelled up)
+    };
+    setHero(wd, true, true);
+    hero.onerror = () => { finish(); impact(); };       // attack gif missing: just show the hit
+    setTimeout(impact, wd.impact ?? 280);
+    setTimeout(finish, wd.ms ?? 620);
   }
 
   // Plays the fight after a correct flag: hit gif -> (if it died) death gif -> next monster.
@@ -560,7 +633,9 @@
         setTimeout(() => {
           closeModal();
           window.scrollTo({ top: 0, behavior: "smooth" });
-          playStrike(prevPoints, arenaPoints, data.already_solved ? 0 : (data.damage || 0));
+          const dmg = data.already_solved ? 0 : (data.damage || 0);
+          if (dmg > 0) playAttack(prevPoints, () => playStrike(prevPoints, arenaPoints, dmg));
+          else playStrike(prevPoints, arenaPoints, 0);
         }, 900);
       } else {
         setMsg(data.message || (res.status === 503 ? "Too many requests, slow down." : "Something went wrong."), "err");
